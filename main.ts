@@ -264,25 +264,51 @@ function encodePng(w: number, h: number, rgba: Buffer, mode: string): Buffer {
     ct = 6;
     ch = 4;
   }
-  const body: Buffer[] = [];
-  let prev = Buffer.alloc(w * ch);
-  for (const row of rows) {
-    let bestF = 0;
-    let bestEnc: Buffer = row;
-    let bestCost = Infinity;
-    for (let f = 0; f < 5; f++) {
-      const enc = filterRow(row, prev, ch, f);
-      const c = rowCost(enc);
-      if (c < bestCost) {
-        bestCost = c;
-        bestF = f;
-        bestEnc = enc;
+  const candidates: Buffer[] = [];
+  // (a) tiap baris pakai filter termurah menurut biaya |byte bertanda|
+  {
+    const body: Buffer[] = [];
+    let prev = Buffer.alloc(w * ch);
+    for (const row of rows) {
+      let bestF = 0;
+      let bestEnc: Buffer = row;
+      let bestCost = Infinity;
+      for (let f = 0; f < 5; f++) {
+        const enc = filterRow(row, prev, ch, f);
+        const c = rowCost(enc);
+        if (c < bestCost) {
+          bestCost = c;
+          bestF = f;
+          bestEnc = enc;
+        }
       }
+      body.push(Buffer.from([bestF]), bestEnc);
+      prev = row;
     }
-    body.push(Buffer.from([bestF]), bestEnc);
-    prev = row;
+    candidates.push(Buffer.concat(body));
   }
-  const comp = deflateSync(Buffer.concat(body), { level: 9 });
+  // (b) satu filter untuk seluruh gambar (5 pilihan), seperti squeeze.py v1
+  for (let f = 0; f < 5; f++) {
+    const body: Buffer[] = [];
+    let prev = Buffer.alloc(w * ch);
+    for (const row of rows) {
+      body.push(Buffer.from([f]), filterRow(row, prev, ch, f));
+      prev = row;
+    }
+    candidates.push(Buffer.concat(body));
+  }
+  // pilih kandidat dengan hasil deflate level 6 terkecil, lalu kompres ulang
+  // pemenangnya di level 9 (ranking level 6 ~ level 9, jauh lebih cepat)
+  let bestBody: Buffer | null = null;
+  let bestSize = Infinity;
+  for (const cand of candidates) {
+    const c = deflateSync(cand, { level: 6 });
+    if (c.length < bestSize) {
+      bestSize = c.length;
+      bestBody = cand;
+    }
+  }
+  const comp = deflateSync(bestBody as Buffer, { level: 9 });
   const parts: Buffer[] = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])];
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
