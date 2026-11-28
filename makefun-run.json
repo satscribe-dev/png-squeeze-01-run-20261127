@@ -1,0 +1,11 @@
+{
+ "competition": "png-squeeze-01-run-20261127",
+ "title": "PNG squeeze (mfsw)",
+ "harness": "mfsw-adapter",
+ "harness_version": "1",
+ "provider": "openrouter",
+ "model": "nvidia/nemotron-3.5-lightning:free",
+ "effort": "adapter",
+ "mcp": "none",
+ "instructions": "adapters/build.py"
+}
