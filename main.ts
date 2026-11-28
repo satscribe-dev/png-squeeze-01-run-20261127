@@ -297,6 +297,32 @@ function encodePng(w: number, h: number, rgba: Buffer, mode: string): Buffer {
     }
     candidates.push(Buffer.concat(body));
   }
+  // (c) satu filter per grup 32 baris, dipilih by deflate level 6 grup itu
+  {
+    const body: Buffer[] = [];
+    const GROUP = 32;
+    for (let g = 0; g < rows.length; g += GROUP) {
+      const group = rows.slice(g, g + GROUP);
+      const prev0 = g === 0 ? Buffer.alloc(w * ch) : rows[g - 1];
+      let bestParts: Buffer[] = [];
+      let bestSize = Infinity;
+      for (let f = 0; f < 5; f++) {
+        const parts: Buffer[] = [];
+        let prev = prev0;
+        for (const row of group) {
+          parts.push(Buffer.from([f]), filterRow(row, prev, ch, f));
+          prev = row;
+        }
+        const c = deflateSync(Buffer.concat(parts), { level: 6 });
+        if (c.length < bestSize) {
+          bestSize = c.length;
+          bestParts = parts;
+        }
+      }
+      body.push(...bestParts);
+    }
+    candidates.push(Buffer.concat(body));
+  }
   // pilih kandidat dengan hasil deflate level 6 terkecil, lalu kompres ulang
   // pemenangnya di level 9 (ranking level 6 ~ level 9, jauh lebih cepat)
   let bestBody: Buffer | null = null;
