@@ -12,7 +12,7 @@
 // Deterministik: tanpa jam, tanpa random; dua eksekusi menulis byte yang sama.
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { deflateSync, inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync, constants as zlibConstants } from 'node:zlib';
 
 const CRC_TABLE: Uint32Array = (() => {
   const t = new Uint32Array(256);
@@ -308,7 +308,7 @@ function encodePng(w: number, h: number, rgba: Buffer, mode: string): Buffer {
       bestBody = cand;
     }
   }
-  const comp = deflateSync(bestBody as Buffer, { level: 9 });
+  const comp = bestFinal(bestBody as Buffer);
   const parts: Buffer[] = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])];
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
@@ -324,6 +324,23 @@ function encodePng(w: number, h: number, rgba: Buffer, mode: string): Buffer {
   parts.push(chunk('IDAT', comp));
   parts.push(chunk('IEND', Buffer.alloc(0)));
   return Buffer.concat(parts);
+}
+
+// kompres final: coba varian level 9 (default / memLevel 9 / Z_FILTERED /
+// keduanya), ambil yang terkecil — varian cuma 4x deflate per mode.
+function bestFinal(body: Buffer): Buffer {
+  const variants = [
+    { level: 9 },
+    { level: 9, memLevel: 9 },
+    { level: 9, strategy: zlibConstants.Z_FILTERED },
+    { level: 9, memLevel: 9, strategy: zlibConstants.Z_FILTERED },
+  ];
+  let best: Buffer | null = null;
+  for (const v of variants) {
+    const c = deflateSync(body, v);
+    if (best === null || c.length < best.length) best = c;
+  }
+  return best as Buffer;
 }
 
 function squeezeOne(input: Buffer): Buffer {
